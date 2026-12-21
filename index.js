@@ -62,6 +62,9 @@ const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
 const CONFIG_URL = process.env.CONFIG_URL || '';
+// Inline alternative to CONFIG_URL: the same lines JSON in an env var,
+// for single-line deployments where a config host is overkill.
+const CONFIG_JSON = process.env.CONFIG_JSON || '';
 // Mirror token gate (2026-12-12): sent as x-config-token when fetching
 // the line config. Unset = no header (transition-compatible with the
 // mirror's tolerant mode). The header is only sent to the CONFIG_URL
@@ -281,6 +284,26 @@ function fetchConfig(url, redirectsLeft) {
   });
   req.setTimeout(15000, () => { req.destroy(); fail('request timeout'); });
   req.on('error', (e) => fail(`network error: ${e.message}`));
+}
+if (CONFIG_JSON) {
+  try {
+    const cfg = JSON.parse(CONFIG_JSON);
+    const next = {};
+    for (const [id, l] of Object.entries(cfg.lines || {})) {
+      const ub = uuidBytes(l.uuid);
+      if (ub && l.path && l.ur_host && l.ur_port) {
+        next[l.path] = { uuidBuf: ub, ur_host: l.ur_host, ur_port: l.ur_port, id };
+      }
+    }
+    if (Object.keys(next).length) {
+      LINES = next;
+      console.log('config loaded from CONFIG_JSON:', Object.keys(next).join(','));
+    } else {
+      console.error('CONFIG_JSON has no usable lines');
+    }
+  } catch (e) {
+    console.error('CONFIG_JSON parse error:', e.message);
+  }
 }
 fetchConfig();
 
